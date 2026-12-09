@@ -65,6 +65,8 @@ def main() -> None:
             args.market_ticker, args.contracts, target_cost_dollars=args.target_cost
         )
         store.record_rfq(response)
+        response.setdefault("market_ticker", args.market_ticker)
+        response.setdefault("contracts_fp", args.contracts if args.target_cost is None else None)
         print(json.dumps(response, indent=2))
         print("RFQ created. No quote was accepted and no order was placed.")
         return
