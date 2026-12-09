@@ -166,12 +166,14 @@ class KalshiClient:
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "market_ticker": market_ticker,
-            "contracts_fp": contracts,
             "rest_remainder": False,
             "obscure_creator_id": True,
         }
+        # Kalshi requires exactly one sizing mode: contract count OR target cost.
         if target_cost_dollars is not None:
             payload["target_cost_dollars"] = target_cost_dollars
+        else:
+            payload["contracts_fp"] = contracts
         return self.request("POST", "/communications/rfqs", payload=payload, auth=True)
 
     def list_quotes(self, rfq_id: str, limit: int = 100) -> dict[str, Any]:
@@ -180,6 +182,6 @@ class KalshiClient:
         return self.request(
             "GET",
             "/communications/quotes",
-            params={"rfq_id": rfq_id, "limit": limit},
+            params={"rfq_id": rfq_id, "rfq_user_filter": "self", "limit": min(limit, 500)},
             auth=True,
         )
