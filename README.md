@@ -88,3 +88,19 @@ python run_gui.py
 Then open `http://127.0.0.1:8000` in the phone browser and add to home screen.
 
 Touch targets, safe-area insets, and WebSocket reconnect are handled for Android.
+
+## Kalshi Combo Edge Engine (Research / Paper Only)
+
+A separate `kalshi_combo/` package adds correlated BTC/ETH 15-minute combo probability simulation, Kalshi market discovery, explicit combo-market creation, RFQ requests, quote collection, and a SQLite research ledger. It does not modify the existing spot-trading scorer or submit/accept orders.
+
+See [Kalshi Combo Engine Guide](docs/KALSHI_COMBO_ENGINE.md).
+
+Quick start:
+
+```bash
+python -m pip install -r requirements.txt
+python -m kalshi_combo.cli discover
+```
+
+Authenticated RFQ actions require Kalshi API credentials and default to the demo environment. Configure `KALSHI_API_KEY_ID`, `KALSHI_PRIVATE_KEY_PATH`, and `KALSHI_DEMO=true`. No live execution methods are included.
+
