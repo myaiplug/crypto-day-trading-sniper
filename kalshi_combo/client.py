@@ -121,24 +121,30 @@ class KalshiClient:
             params["series_ticker"] = series_ticker
         return self.request("GET", "/markets", params=params)
 
-    def discover_crypto_15m_markets(self, max_pages: int = 5) -> list[dict[str, Any]]:
-        """Best-effort catalog filter; never assumes a ticker naming convention."""
+    def discover_crypto_15m_markets(
+        self,
+        series_tickers: tuple[str, ...] = ("KXBTC15M", "KXETH15M"),
+        max_pages_per_series: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Discover BTC/ETH 15-minute markets using Kalshi's series filter.
+
+        Series tickers are explicit defaults verified against the current
+        Kalshi catalog. Override them if Kalshi changes its product series.
+        """
         matches: list[dict[str, Any]] = []
-        cursor = None
-        for _ in range(max_pages):
-            page = self.list_markets(cursor=cursor)
-            markets = page.get("markets", [])
-            for market in markets:
-                ticker = str(market.get("ticker", ""))
-                title = str(market.get("title", ""))
-                haystack = f"{ticker} {title}".lower()
-                has_crypto = any(token in haystack for token in ("btc", "bitcoin", "eth", "ethereum"))
-                has_15m = any(token in haystack for token in ("15m", "15 min", "15-minute", "15 minute", "15 minutes"))
-                if has_crypto and has_15m:
-                    matches.append(market)
-            cursor = page.get("cursor")
-            if not cursor:
-                break
+        seen: set[str] = set()
+        for series_ticker in series_tickers:
+            cursor = None
+            for _ in range(max_pages_per_series):
+                page = self.list_markets(cursor=cursor, series_ticker=series_ticker)
+                for market in page.get("markets", []):
+                    ticker = str(market.get("ticker", ""))
+                    if ticker and ticker not in seen:
+                        seen.add(ticker)
+                        matches.append(market)
+                cursor = page.get("cursor")
+                if not cursor:
+                    break
         return matches
 
     def create_combo_market(
