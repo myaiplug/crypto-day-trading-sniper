@@ -60,7 +60,8 @@ class KalshiClient:
         from cryptography.hazmat.primitives.asymmetric import padding
 
         timestamp = str(int(time.time() * 1000))
-        message = f"{timestamp}{method.upper()}{path}".encode("utf-8")
+        signed_path = f"/trade-api/v2{path}"
+        message = f"{timestamp}{method.upper()}{signed_path}".encode("utf-8")
         signature = self._private_key.sign(
             message,
             padding.PSS(
@@ -179,6 +180,6 @@ class KalshiClient:
         return self.request(
             "GET",
             "/communications/quotes",
-            params={"rfq_id": rfq_id, "rfq_user_filter": "self", "limit": limit},
+            params={"rfq_id": rfq_id, "limit": limit},
             auth=True,
         )
