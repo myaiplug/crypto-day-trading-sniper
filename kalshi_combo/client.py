@@ -1,18 +1,26 @@
 """Small authenticated Kalshi REST client for discovery and RFQ observation.
 
-There are intentionally no accept/confirm/order methods in this first milestone.
-RFQ creation is an explicit opt-in CLI action; it is not an order or a fill.
+RFQ creation is an explicit, Demo-only research action behind
+KALSHI_RFQ_ENABLED=true. There are intentionally no quote-acceptance,
+quote-confirmation, or order-submission methods in this package.
 """
 from __future__ import annotations
 
 import base64
 import os
+import re
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import quote
 
 import requests
+from dotenv import load_dotenv
+
+# Match Pairlock's local environment convention while retaining .env support.
+load_dotenv('.env.local', override=False)
+load_dotenv('.env', override=False)
 
 
 class KalshiAPIError(RuntimeError):
@@ -26,13 +34,34 @@ class KalshiClient:
         private_key_path: str | None = None,
         demo: bool | None = None,
         timeout: float = 15.0,
+        private_key_pem: str | None = None,
     ) -> None:
-        self.api_key_id = api_key_id or os.getenv("KALSHI_API_KEY_ID", "")
-        self.private_key_path = private_key_path or os.getenv("KALSHI_PRIVATE_KEY_PATH", "")
-        self.demo = (
-            os.getenv("KALSHI_DEMO", "true").lower() in {"1", "true", "yes"}
-            if demo is None else demo
+        # Canonical names are shared with Pairlock. Legacy names remain
+        # supported so existing local .env files do not break.
+        self.api_key_id = (
+            api_key_id
+            or os.getenv("KALSHI_KEY_ID")
+            or os.getenv("KALSHI_API_KEY_ID", "")
         )
+        self.private_key_path = (
+            private_key_path or os.getenv("KALSHI_PRIVATE_KEY_PATH", "")
+        )
+        self.private_key_pem = (
+            private_key_pem or os.getenv("KALSHI_PRIVATE_KEY_PEM", "")
+        )
+
+        if demo is None:
+            configured_env = os.getenv("KALSHI_ENV", "").strip().lower()
+            if configured_env:
+                if configured_env not in {"demo", "production"}:
+                    raise ValueError("KALSHI_ENV must be either 'demo' or 'production'.")
+                demo = configured_env == "demo"
+            else:
+                demo = os.getenv("KALSHI_DEMO", "true").lower() in {
+                    "1", "true", "yes"
+                }
+
+        self.demo = demo
         self.base_url = (
             "https://external-api.demo.kalshi.co/trade-api/v2"
             if self.demo else "https://external-api.kalshi.com/trade-api/v2"
@@ -43,33 +72,62 @@ class KalshiClient:
 
     @property
     def authenticated(self) -> bool:
-        return bool(self.api_key_id and self.private_key_path)
+        return bool(self.api_key_id and (self.private_key_pem or self.private_key_path))
+
+    def _load_private_key(self):
+        if self._private_key is not None:
+            return self._private_key
+
+        from cryptography.hazmat.primitives import serialization
+
+        if self.private_key_pem:
+            pem = self.private_key_pem.replace("\\n", "\n").encode("utf-8")
+        elif self.private_key_path:
+            pem = Path(self.private_key_path).expanduser().read_bytes()
+        else:
+            raise RuntimeError(
+                "Authenticated Kalshi action requires KALSHI_KEY_ID and "
+                "KALSHI_PRIVATE_KEY_PEM or KALSHI_PRIVATE_KEY_PATH."
+            )
+
+        self._private_key = serialization.load_pem_private_key(
+            pem,
+            password=None,
+        )
+        return self._private_key
 
     def _signature_headers(self, method: str, path: str) -> dict[str, str]:
         if not self.authenticated:
             raise RuntimeError(
-                "Authenticated Kalshi action requires KALSHI_API_KEY_ID and "
-                "KALSHI_PRIVATE_KEY_PATH."
+                "Authenticated Kalshi action requires KALSHI_KEY_ID and "
+                "KALSHI_PRIVATE_KEY_PEM or KALSHI_PRIVATE_KEY_PATH."
             )
-        if self._private_key is None:
-            from cryptography.hazmat.primitives import serialization
-            self._private_key = serialization.load_pem_private_key(
-                Path(self.private_key_path).expanduser().read_bytes(), password=None
-            )
+
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import padding
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
         timestamp = str(int(time.time() * 1000))
-        signed_path = f"/trade-api/v2{path}"
+        normalized_path = path.split("?", 1)[0]
+        signed_path = f"/trade-api/v2{normalized_path}"
         message = f"{timestamp}{method.upper()}{signed_path}".encode("utf-8")
-        signature = self._private_key.sign(
-            message,
-            padding.PSS(
-                mgf=padding.MGF1(hashes.SHA256()),
-                salt_length=hashes.SHA256().digest_size,
-            ),
-            hashes.SHA256(),
-        )
+        private_key = self._load_private_key()
+
+        if isinstance(private_key, Ed25519PrivateKey):
+            signature = private_key.sign(message)
+        elif isinstance(private_key, RSAPrivateKey):
+            signature = private_key.sign(
+                message,
+                padding.PSS(
+                    mgf=padding.MGF1(hashes.SHA256()),
+                    salt_length=hashes.SHA256().digest_size,
+                ),
+                hashes.SHA256(),
+            )
+        else:
+            raise TypeError("Kalshi API key must be an RSA or Ed25519 private key.")
+
         return {
             "KALSHI-ACCESS-KEY": self.api_key_id,
             "KALSHI-ACCESS-SIGNATURE": base64.b64encode(signature).decode("ascii"),
@@ -126,11 +184,7 @@ class KalshiClient:
         series_tickers: tuple[str, ...] = ("KXBTC15M", "KXETH15M"),
         max_pages_per_series: int = 3,
     ) -> list[dict[str, Any]]:
-        """Discover BTC/ETH 15-minute markets using Kalshi's series filter.
-
-        Series tickers are explicit defaults verified against the current
-        Kalshi catalog. Override them if Kalshi changes its product series.
-        """
+        """Discover BTC/ETH 15-minute markets using Kalshi's series filter."""
         matches: list[dict[str, Any]] = []
         seen: set[str] = set()
         for series_ticker in series_tickers:
@@ -150,6 +204,12 @@ class KalshiClient:
     def create_combo_market(
         self, collection_ticker: str, selected_markets: list[dict[str, str]]
     ) -> dict[str, Any]:
+        if os.getenv("KALSHI_COMBO_MARKET_CREATION_ENABLED", "").lower() != "true":
+            raise RuntimeError("Combo-market creation is disabled. Set KALSHI_COMBO_MARKET_CREATION_ENABLED=true to explicitly enable Demo creation.")
+        if not self.demo:
+            raise RuntimeError("Combo-market creation is restricted to Kalshi Demo.")
+        if not self.authenticated:
+            raise RuntimeError("Authenticated Kalshi Demo credentials are required.")
         if len(selected_markets) not in (2, 3):
             raise ValueError("combo market creation supports 2-3 selected markets")
         payload = {
@@ -170,6 +230,16 @@ class KalshiClient:
         *,
         target_cost_dollars: str | None = None,
     ) -> dict[str, Any]:
+        if os.getenv("KALSHI_RFQ_ENABLED", "").lower() != "true":
+            raise RuntimeError("RFQ creation is disabled. Set KALSHI_RFQ_ENABLED=true to explicitly enable Demo RFQs.")
+        if not self.demo:
+            raise RuntimeError("RFQ creation is restricted to Kalshi Demo.")
+        if not self.authenticated:
+            raise RuntimeError("Authenticated Kalshi Demo credentials are required.")
+
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{1,159}", market_ticker):
+            raise ValueError("market_ticker must be a valid Kalshi ticker")
+
         payload: dict[str, Any] = {
             "market_ticker": market_ticker,
             "rest_remainder": False,
@@ -177,17 +247,37 @@ class KalshiClient:
         }
         # Kalshi requires exactly one sizing mode: contract count OR target cost.
         if target_cost_dollars is not None:
-            payload["target_cost_dollars"] = target_cost_dollars
+            target = target_cost_dollars.strip()
+            if not re.fullmatch(r"\d+(?:\.\d{1,6})?", target):
+                raise ValueError("target_cost_dollars must be a positive decimal with up to six places")
+            try:
+                if Decimal(target) <= 0:
+                    raise ValueError("target_cost_dollars must be positive")
+            except InvalidOperation as exc:
+                raise ValueError("target_cost_dollars must be a valid decimal") from exc
+            payload["target_cost_dollars"] = target
         else:
-            payload["contracts_fp"] = contracts
+            count = contracts.strip()
+            if not re.fullmatch(r"\d+(?:\.\d{1,2})?", count):
+                raise ValueError("contracts must be a positive decimal with at most two places")
+            try:
+                if Decimal(count) <= 0:
+                    raise ValueError("contracts must be positive")
+            except InvalidOperation as exc:
+                raise ValueError("contracts must be a valid decimal") from exc
+            payload["contracts_fp"] = count
         return self.request("POST", "/communications/rfqs", payload=payload, auth=True)
 
     def list_quotes(self, rfq_id: str, limit: int = 100) -> dict[str, Any]:
-        # Kalshi requires an ownership filter. rfq_user_filter=self returns
-        # quotes on RFQs created by this authenticated account.
+        if not self.authenticated:
+            raise RuntimeError("Authenticated Kalshi credentials are required.")
         return self.request(
             "GET",
             "/communications/quotes",
-            params={"rfq_id": rfq_id, "rfq_user_filter": "self", "limit": min(limit, 500)},
+            params={
+                "rfq_id": rfq_id,
+                "rfq_user_filter": "self",
+                "limit": min(max(int(limit), 1), 500),
+            },
             auth=True,
         )
