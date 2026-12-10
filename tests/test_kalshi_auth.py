@@ -86,3 +86,29 @@ def test_rfqs_are_disabled_by_default_and_reject_production(monkeypatch):
     monkeypatch.setenv("KALSHI_RFQ_ENABLED", "true")
     with pytest.raises(RuntimeError, match="restricted to Kalshi Demo"):
         client.create_rfq("COMBO-TICKER")
+
+
+def test_demo_rfq_payload_is_fixed_point_and_gated(monkeypatch):
+    monkeypatch.setenv("KALSHI_RFQ_ENABLED", "true")
+    monkeypatch.setenv("KALSHI_ENV", "demo")
+    client = KalshiClient(api_key_id="demo-key", private_key_pem="not-loaded-until-signing")
+    captured = {}
+
+    def fake_request(method, path, *, params=None, payload=None, auth=False):
+        captured.update(method=method, path=path, payload=payload, auth=auth)
+        return {"id": "rfq-id"}
+
+    client.request = fake_request
+    result = client.create_rfq("KXBTCETH-COMBO", contracts="1.25")
+    assert result == {"id": "rfq-id"}
+    assert captured["method"] == "POST"
+    assert captured["path"] == "/communications/rfqs"
+    assert captured["auth"] is True
+    assert captured["payload"]["contracts_fp"] == "1.25"
+    assert captured["payload"]["rest_remainder"] is False
+    assert "target_cost_dollars" not in captured["payload"]
+
+    with pytest.raises(ValueError, match="contracts"):
+        client.create_rfq("KXBTCETH-COMBO", contracts="nan")
+    with pytest.raises(ValueError, match="ticker"):
+        client.create_rfq("bad ticker", contracts="1.00")
