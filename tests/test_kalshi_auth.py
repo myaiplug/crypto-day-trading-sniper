@@ -112,3 +112,17 @@ def test_demo_rfq_payload_is_fixed_point_and_gated(monkeypatch):
         client.create_rfq("KXBTCETH-COMBO", contracts="nan")
     with pytest.raises(ValueError, match="ticker"):
         client.create_rfq("bad ticker", contracts="1.00")
+
+
+def test_combo_market_creation_requires_explicit_demo_gate(monkeypatch):
+    monkeypatch.delenv("KALSHI_COMBO_MARKET_CREATION_ENABLED", raising=False)
+    monkeypatch.setenv("KALSHI_ENV", "demo")
+    client = KalshiClient(api_key_id="demo-key", private_key_pem="not-loaded-until-signing")
+    with pytest.raises(RuntimeError, match="disabled"):
+        client.create_combo_market("COLLECTION", [{"ticker": "BTC"}, {"ticker": "ETH"}])
+
+    monkeypatch.setenv("KALSHI_COMBO_MARKET_CREATION_ENABLED", "true")
+    monkeypatch.setenv("KALSHI_ENV", "production")
+    production_client = KalshiClient(api_key_id="prod-key", private_key_pem="not-loaded-until-signing")
+    with pytest.raises(RuntimeError, match="restricted to Kalshi Demo"):
+        production_client.create_combo_market("COLLECTION", [{"ticker": "BTC"}, {"ticker": "ETH"}])
