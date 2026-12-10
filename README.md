@@ -23,10 +23,8 @@ Crypto trading involves substantial risk of loss. This is not financial advice. 
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate   # or .venv\Scripts\activate on Windows
+source .venv/bin/activate   # or .venv\\Scripts\\activate on Windows
 pip install -r requirements.txt
-
-# Optional: set alert credentials in config/settings.py
 python run_paper.py
 ```
 
@@ -78,6 +76,7 @@ The control GUI is a mobile-first PWA.
 3. Menu → Add to Home Screen. It installs as a standalone app.
 
 ### Run fully on Android (Termux)
+
 ```bash
 pkg update && pkg install python git
 git clone https://github.com/myaiplug/crypto-day-trading-sniper
@@ -85,13 +84,14 @@ cd crypto-day-trading-sniper
 pip install -r requirements.txt
 python run_gui.py
 ```
+
 Then open `http://127.0.0.1:8000` in the phone browser and add to home screen.
 
 Touch targets, safe-area insets, and WebSocket reconnect are handled for Android.
 
 ## Kalshi Combo Edge Engine (Research / Paper Only)
 
-A separate `kalshi_combo/` package adds correlated BTC/ETH 15-minute combo probability simulation, Kalshi market discovery, explicit combo-market creation, RFQ requests, quote collection, and a SQLite research ledger. It does not modify the existing spot-trading scorer or submit/accept orders.
+The `kalshi_combo/` package adds correlated BTC/ETH 15-minute combo probability simulation, Kalshi market discovery, explicit combo-market creation, RFQ requests, quote collection, and a SQLite research ledger. It does not modify the existing spot-trading scorer or submit/accept orders.
 
 See [Kalshi Combo Engine Guide](docs/KALSHI_COMBO_ENGINE.md).
 
@@ -102,5 +102,19 @@ python -m pip install -r requirements.txt
 python -m kalshi_combo.cli discover
 ```
 
-Authenticated RFQ actions require Kalshi API credentials and default to the demo environment. Configure `KALSHI_API_KEY_ID`, `KALSHI_PRIVATE_KEY_PATH`, and `KALSHI_DEMO=true`. No live execution methods are included.
+### Shared Kalshi credentials with Pairlock
 
+The canonical environment contract matches Pairlock:
+
+```dotenv
+KALSHI_ENV=demo
+KALSHI_KEY_ID=your-demo-key-id
+KALSHI_PRIVATE_KEY_PEM="-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----"
+KALSHI_RFQ_ENABLED=true
+```
+
+For local file-based setups, `KALSHI_PRIVATE_KEY_PATH` remains supported. The legacy `KALSHI_API_KEY_ID` and `KALSHI_DEMO` names are also supported. If both `KALSHI_ENV` and `KALSHI_DEMO` are present, `KALSHI_ENV` takes precedence.
+
+The Python client supports both RSA-PSS and Ed25519 keys, matching Pairlock's signing implementation. Combo-market creation and RFQ creation are Demo-only. RFQ creation is disabled unless `KALSHI_RFQ_ENABLED=true`; no quote-acceptance, confirmation, or order-submission methods exist in this package.
+
+Never commit private keys or API credentials. Keep Demo and production keys separate.
