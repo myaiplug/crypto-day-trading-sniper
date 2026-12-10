@@ -104,17 +104,16 @@ python -m kalshi_combo.cli discover
 
 ### Shared Kalshi credentials with Pairlock
 
-The canonical environment contract matches Pairlock:
+The canonical environment contract matches Pairlock. Store it in `.env.local` or `.env` for local runs, or configure the same names as protected environment variables on the deployment platform:
 
 ```dotenv
 KALSHI_ENV=demo
 KALSHI_KEY_ID=your-demo-key-id
 KALSHI_PRIVATE_KEY_PEM="-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----"
-KALSHI_RFQ_ENABLED=true
 ```
 
-For local file-based setups, `KALSHI_PRIVATE_KEY_PATH` remains supported. The legacy `KALSHI_API_KEY_ID` and `KALSHI_DEMO` names are also supported. If both `KALSHI_ENV` and `KALSHI_DEMO` are present, `KALSHI_ENV` takes precedence.
+For local file-based setups, `KALSHI_PRIVATE_KEY_PATH` remains supported. The legacy `KALSHI_API_KEY_ID` and `KALSHI_DEMO` names are also supported. If both `KALSHI_ENV` and `KALSHI_DEMO` are present, `KALSHI_ENV` takes precedence. The client loads `.env.local` first and `.env` second without overwriting variables already present in the process environment.
 
-The Python client supports both RSA-PSS and Ed25519 keys, matching Pairlock's signing implementation. Combo-market creation and RFQ creation are Demo-only. RFQ creation is disabled unless `KALSHI_RFQ_ENABLED=true`; no quote-acceptance, confirmation, or order-submission methods exist in this package.
+The Python client supports both RSA-PSS and Ed25519 keys, matching Pairlock's signing implementation. Combo-market creation is disabled unless `KALSHI_COMBO_MARKET_CREATION_ENABLED=true`; RFQ creation is disabled unless `KALSHI_RFQ_ENABLED=true`. Both operations reject production mode. No quote-acceptance, confirmation, or order-submission methods exist in this package.
 
 Never commit private keys or API credentials. Keep Demo and production keys separate.
