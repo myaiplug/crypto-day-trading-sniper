@@ -16,6 +16,11 @@ from typing import Any, Mapping
 from urllib.parse import quote
 
 import requests
+from dotenv import load_dotenv
+
+# Match Pairlock's local environment convention while retaining .env support.
+load_dotenv('.env.local', override=False)
+load_dotenv('.env', override=False)
 
 
 class KalshiAPIError(RuntimeError):
@@ -199,6 +204,8 @@ class KalshiClient:
     def create_combo_market(
         self, collection_ticker: str, selected_markets: list[dict[str, str]]
     ) -> dict[str, Any]:
+        if os.getenv("KALSHI_COMBO_MARKET_CREATION_ENABLED", "").lower() != "true":
+            raise RuntimeError("Combo-market creation is disabled. Set KALSHI_COMBO_MARKET_CREATION_ENABLED=true to explicitly enable Demo creation.")
         if not self.demo:
             raise RuntimeError("Combo-market creation is restricted to Kalshi Demo.")
         if not self.authenticated:
