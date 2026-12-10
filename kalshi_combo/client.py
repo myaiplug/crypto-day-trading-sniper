@@ -241,7 +241,7 @@ class KalshiClient:
         # Kalshi requires exactly one sizing mode: contract count OR target cost.
         if target_cost_dollars is not None:
             target = target_cost_dollars.strip()
-            if not re.fullmatch(r"\\d+(?:\\.\\d{1,6})?", target):
+            if not re.fullmatch(r"\d+(?:\.\d{1,6})?", target):
                 raise ValueError("target_cost_dollars must be a positive decimal with up to six places")
             try:
                 if Decimal(target) <= 0:
@@ -251,7 +251,7 @@ class KalshiClient:
             payload["target_cost_dollars"] = target
         else:
             count = contracts.strip()
-            if not re.fullmatch(r"\\d+(?:\\.\\d{1,2})?", count):
+            if not re.fullmatch(r"\d+(?:\.\d{1,2})?", count):
                 raise ValueError("contracts must be a positive decimal with at most two places")
             try:
                 if Decimal(count) <= 0:
