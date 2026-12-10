@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import quote
@@ -228,6 +230,9 @@ class KalshiClient:
         if not self.authenticated:
             raise RuntimeError("Authenticated Kalshi Demo credentials are required.")
 
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{1,159}", market_ticker):
+            raise ValueError("market_ticker must be a valid Kalshi ticker")
+
         payload: dict[str, Any] = {
             "market_ticker": market_ticker,
             "rest_remainder": False,
@@ -235,13 +240,25 @@ class KalshiClient:
         }
         # Kalshi requires exactly one sizing mode: contract count OR target cost.
         if target_cost_dollars is not None:
-            if not target_cost_dollars.strip():
-                raise ValueError("target_cost_dollars cannot be empty")
-            payload["target_cost_dollars"] = target_cost_dollars
+            target = target_cost_dollars.strip()
+            if not re.fullmatch(r"\\d+(?:\\.\\d{1,6})?", target):
+                raise ValueError("target_cost_dollars must be a positive decimal with up to six places")
+            try:
+                if Decimal(target) <= 0:
+                    raise ValueError("target_cost_dollars must be positive")
+            except InvalidOperation as exc:
+                raise ValueError("target_cost_dollars must be a valid decimal") from exc
+            payload["target_cost_dollars"] = target
         else:
-            if not contracts.strip() or float(contracts) <= 0:
-                raise ValueError("contracts must be a positive fixed-point count")
-            payload["contracts_fp"] = contracts
+            count = contracts.strip()
+            if not re.fullmatch(r"\\d+(?:\\.\\d{1,2})?", count):
+                raise ValueError("contracts must be a positive decimal with at most two places")
+            try:
+                if Decimal(count) <= 0:
+                    raise ValueError("contracts must be positive")
+            except InvalidOperation as exc:
+                raise ValueError("contracts must be a valid decimal") from exc
+            payload["contracts_fp"] = count
         return self.request("POST", "/communications/rfqs", payload=payload, auth=True)
 
     def list_quotes(self, rfq_id: str, limit: int = 100) -> dict[str, Any]:
